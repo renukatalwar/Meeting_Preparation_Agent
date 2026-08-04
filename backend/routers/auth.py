@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Query
 from fastapi.responses import RedirectResponse
 from google_auth_oauthlib.flow import Flow
 import urllib.parse
 import os
 import json
+import base64
 
 from config import (
     GOOGLE_CLIENT_ID,
@@ -20,15 +21,33 @@ router = APIRouter(
 SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
 
 
-@router.get("/debug")
-def debug_info():
-    import config
-    return {
-        "GOOGLE_REDIRECT_URI": config.GOOGLE_REDIRECT_URI,
-        "env_GOOGLE_REDIRECT_URI": os.getenv("GOOGLE_REDIRECT_URI"),
-        "render_external_url": os.getenv("RENDER_EXTERNAL_URL")
-    }
+def resolve_redirect_uri(request: Request = None) -> str:
+    """
+    Dynamically determines the OAuth redirect URI:
+    1. GOOGLE_REDIRECT_URI environment variable if explicitly set.
+    2. Derived from the incoming HTTP request (supports local dev and reverse proxies like Render).
+    3. Derived from RENDER_EXTERNAL_URL if running on Render.
+    4. Fallback to local default.
+    """
+    if GOOGLE_REDIRECT_URI:
+        return GOOGLE_REDIRECT_URI
 
+    if request:
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
+        return f"{proto}://{host}/auth/callback"
+
+    render_url = os.getenv("RENDER_EXTERNAL_URL")
+    if render_url:
+        return f"{render_url.rstrip('/')}/auth/callback"
+
+    return "http://localhost:8000/auth/callback"
+
+
+def resolve_frontend_url(request: Request = None) -> str:
+    if FRONTEND_URL:
+        return FRONTEND_URL.rstrip("/")
+    return "http://localhost:8501"
 
 
 def find_credentials_file():
@@ -44,12 +63,7 @@ def find_credentials_file():
     return None
 
 
-def get_oauth_flow():
-    """
-    Creates a Google OAuth 2.0 Web Application Flow instance.
-    Uses environment variables GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET,
-    or extracts client credentials from credentials.json file if present.
-    """
+def get_oauth_flow(redirect_uri: str):
     client_id = GOOGLE_CLIENT_ID
     client_secret = GOOGLE_CLIENT_SECRET
 
@@ -72,43 +86,45 @@ def get_oauth_flow():
                 "client_secret": client_secret,
                 "auth_uri": "https://accounts.google.com/o/oauth2/auth",
                 "token_uri": "https://oauth2.googleapis.com/token",
-                "redirect_uris": [GOOGLE_REDIRECT_URI]
+                "redirect_uris": [redirect_uri]
             }
         }
         flow = Flow.from_client_config(
             client_config,
             scopes=SCOPES,
-            redirect_uri=GOOGLE_REDIRECT_URI
+            redirect_uri=redirect_uri
         )
     elif creds_file:
         flow = Flow.from_client_secrets_file(
             creds_file,
             scopes=SCOPES,
-            redirect_uri=GOOGLE_REDIRECT_URI
+            redirect_uri=redirect_uri
         )
     else:
         raise HTTPException(
             status_code=500,
-            detail="Google OAuth Client configuration missing. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables (or place credentials.json in backend/)."
+            detail="Google OAuth Client configuration missing. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables."
         )
 
-    # Disable PKCE code verifier requirement for stateless HTTP web requests across redirect cycles
     flow.autogenerate_code_verifier = False
     return flow
 
 
-
 @router.get("/login")
-def login():
-    """
-    Initiates Google OAuth Web Flow by redirecting user to Google's consent screen.
-    """
+def login(request: Request, frontend_url: str = Query(None)):
     try:
-        flow = get_oauth_flow()
+        redirect_uri = resolve_redirect_uri(request)
+        flow = get_oauth_flow(redirect_uri=redirect_uri)
+        
+        target_frontend = frontend_url or resolve_frontend_url(request)
+        state_data = json.dumps({"frontend_url": target_frontend})
+        state_param = base64.urlsafe_b64encode(state_data.encode()).decode()
+
         authorization_url, _ = flow.authorization_url(
             access_type="offline",
             include_granted_scopes="true",
-            prompt="consent"
+            prompt="consent",
+            state=state_param
         )
         return RedirectResponse(url=authorization_url)
     except Exception as err:
@@ -118,18 +134,22 @@ def login():
 
 
 @router.get("/url")
-def get_auth_url():
-    """
-    Returns the Google OAuth authorization URL for API clients / single-page apps.
-    """
+def get_auth_url(request: Request, frontend_url: str = Query(None)):
     try:
-        flow = get_oauth_flow()
+        redirect_uri = resolve_redirect_uri(request)
+        flow = get_oauth_flow(redirect_uri=redirect_uri)
+        
+        target_frontend = frontend_url or resolve_frontend_url(request)
+        state_data = json.dumps({"frontend_url": target_frontend})
+        state_param = base64.urlsafe_b64encode(state_data.encode()).decode()
+
         authorization_url, _ = flow.authorization_url(
             access_type="offline",
             include_granted_scopes="true",
-            prompt="consent"
+            prompt="consent",
+            state=state_param
         )
-        return {"auth_url": authorization_url}
+        return {"auth_url": authorization_url, "redirect_uri": redirect_uri}
     except Exception as err:
         if isinstance(err, HTTPException):
             raise err
@@ -137,26 +157,32 @@ def get_auth_url():
 
 
 @router.get("/callback")
-def auth_callback(code: str = None, state: str = None, error: str = None):
-    """
-    Handles Google OAuth redirect callback, exchanges authorization code for tokens,
-    and redirects user back to Streamlit UI with the token.
-    """
+def auth_callback(request: Request, code: str = None, state: str = None, error: str = None):
+    redirect_frontend = resolve_frontend_url(request)
+    if state:
+        try:
+            decoded_state = json.loads(base64.urlsafe_b64decode(state.encode()).decode())
+            if decoded_state.get("frontend_url"):
+                redirect_frontend = decoded_state["frontend_url"].rstrip("/")
+        except Exception:
+            pass
+
     if error:
-        return RedirectResponse(url=f"{FRONTEND_URL}/?error={urllib.parse.quote(error)}")
+        return RedirectResponse(url=f"{redirect_frontend}/?error={urllib.parse.quote(error)}")
 
     if not code:
-        return RedirectResponse(url=f"{FRONTEND_URL}/?error=missing_code")
+        return RedirectResponse(url=f"{redirect_frontend}/?error=missing_code")
 
     try:
-        flow = get_oauth_flow()
-        # Fetch tokens using the authorization code
+        redirect_uri = resolve_redirect_uri(request)
+        flow = get_oauth_flow(redirect_uri=redirect_uri)
         flow.fetch_token(code=code)
         credentials = flow.credentials
         token_json = credentials.to_json()
         encoded_token = urllib.parse.quote(token_json)
 
-        return RedirectResponse(url=f"{FRONTEND_URL}/?token={encoded_token}")
+        return RedirectResponse(url=f"{redirect_frontend}/?token={encoded_token}")
     except Exception as err:
         print("[auth/callback] Error exchanging code for tokens:", err)
-        return RedirectResponse(url=f"{FRONTEND_URL}/?error={urllib.parse.quote(str(err))}")
+        return RedirectResponse(url=f"{redirect_frontend}/?error={urllib.parse.quote(str(err))}")
+
