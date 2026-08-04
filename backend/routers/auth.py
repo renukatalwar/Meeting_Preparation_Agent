@@ -24,19 +24,29 @@ SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
 def resolve_redirect_uri(request: Request = None) -> str:
     """
     Dynamically determines the OAuth redirect URI:
-    1. GOOGLE_REDIRECT_URI environment variable if explicitly set.
-    2. Derived from the incoming HTTP request (supports local dev and reverse proxies).
-    3. Fallback to local default.
+    1. GOOGLE_REDIRECT_URI environment variable if set.
+    2. Derived from the incoming HTTP request (supports local dev and reverse proxies like Render).
+    3. Derived from RENDER_EXTERNAL_URL if running on Render.
+    4. Fallback to local default.
+    Guarantees the path always ends in '/auth/callback'.
     """
-    if GOOGLE_REDIRECT_URI:
-        return GOOGLE_REDIRECT_URI
+    uri = GOOGLE_REDIRECT_URI
 
-    if request:
-        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
-        host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
-        return f"{proto}://{host}/auth/callback"
+    if not uri:
+        if request:
+            proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+            host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
+            uri = f"{proto}://{host}"
+        elif os.getenv("RENDER_EXTERNAL_URL"):
+            uri = os.getenv("RENDER_EXTERNAL_URL")
+        else:
+            uri = "http://localhost:8000"
 
-    return "http://localhost:8000/auth/callback"
+    uri = uri.rstrip("/")
+    if not uri.endswith("/auth/callback"):
+        uri = f"{uri}/auth/callback"
+
+    return uri
 
 
 
