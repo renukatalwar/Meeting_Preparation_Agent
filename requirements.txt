@@ -7,10 +7,13 @@ pydantic
 langchain
 langgraph
 langchain-openai
+google-generativeai
 google-api-python-client
 google-auth
 google-auth-oauthlib
 tavily-python
 firecrawl-py
 requests
+beautifulsoup4
+duckduckgo-search
 ddgs
