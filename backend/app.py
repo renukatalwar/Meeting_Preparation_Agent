@@ -37,3 +37,9 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(meetings_router)
 app.include_router(research_router)
+
+
+@app.get("/")
+@app.head("/")
+def root():
+    return {"status": "ok", "message": "Meeting Intelligence Agent Backend is running"}
