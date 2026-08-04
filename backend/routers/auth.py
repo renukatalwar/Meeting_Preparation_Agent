@@ -20,6 +20,17 @@ router = APIRouter(
 SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
 
 
+@router.get("/debug")
+def debug_info():
+    import config
+    return {
+        "GOOGLE_REDIRECT_URI": config.GOOGLE_REDIRECT_URI,
+        "env_GOOGLE_REDIRECT_URI": os.getenv("GOOGLE_REDIRECT_URI"),
+        "render_external_url": os.getenv("RENDER_EXTERNAL_URL")
+    }
+
+
+
 def find_credentials_file():
     candidates = [
         "credentials.json",
