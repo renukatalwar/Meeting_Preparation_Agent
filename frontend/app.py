@@ -54,14 +54,23 @@ with st.sidebar:
 
 st.title("💼 Meeting Intelligence Agent")
 
-# Sync Meetings
-params = {}
-if google_token:
-    params["token"] = google_token
+# OAuth Auth Guard: Require Google OAuth Login
+if not google_token:
+    st.warning("🔐 **Authentication Required (Google OAuth 2.0 Only)**")
+    st.info("This application strictly requires **Google OAuth 2.0 authentication** to access your calendar meetings and generate AI-powered intelligence briefs.")
+    login_url = f"{BACKEND_URL}/auth/login"
+    st.link_button("📅 Connect Google Calendar with OAuth", login_url, use_container_width=True, type="primary")
+    st.stop()
 
+# Sync Meetings with OAuth Token
 try:
-    response = requests.get(f"{BACKEND_URL}/meetings/sync", params=params, timeout=10)
-    if response.status_code == 200:
+    response = requests.get(f"{BACKEND_URL}/meetings/sync", params={"token": google_token}, timeout=10)
+    if response.status_code == 401:
+        st.session_state.pop("google_token", None)
+        st.error("🔒 **OAuth Session Expired or Invalid.** Please re-connect your Google Calendar account.")
+        login_url = f"{BACKEND_URL}/auth/login"
+        st.link_button("📅 Re-connect Google Calendar", login_url, type="primary")
+    elif response.status_code == 200:
         meetings = response.json()
         if not meetings:
             st.info("No upcoming meetings found for today.")

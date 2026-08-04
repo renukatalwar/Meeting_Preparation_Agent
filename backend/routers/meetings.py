@@ -26,7 +26,24 @@ def sync_calendar(
         else:
             token_data = authorization
 
-    events = get_today_meetings(token_data=token_data)
+    if not token_data:
+        raise HTTPException(
+            status_code=401,
+            detail="Google OAuth token required. Please log in with Google to sync meetings."
+        )
+
+    try:
+        events = get_today_meetings(token_data=token_data)
+    except ValueError as val_err:
+        raise HTTPException(
+            status_code=401,
+            detail=str(val_err)
+        )
+    except Exception as err:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error syncing calendar: {err}"
+        )
 
     meetings = []
     for event in events:
