@@ -18,16 +18,37 @@ if sys.platform == "win32":
 
 import streamlit as st
 import requests
+import urllib.parse
 
 st.set_page_config(page_title="Meeting Intelligence Agent", page_icon="💼", layout="wide")
 
 # Determine Backend URL (Production or Local Fallback)
 DEFAULT_BACKEND = os.getenv("BACKEND_URL", "https://meeting-preparation-agent-3qui.onrender.com")
 
+# Auto-detect current frontend URL for OAuth redirect back
+default_frontend = os.getenv("FRONTEND_URL", "").rstrip("/")
+if not default_frontend:
+    try:
+        headers = getattr(st.context, "headers", {})
+        host = headers.get("x-forwarded-host") or headers.get("host") or headers.get("Host")
+        if host:
+            host = host.split(",")[0].strip()
+            proto = headers.get("x-forwarded-proto", "https" if ("streamlit.app" in host or "streamlit" in host) else "http")
+            default_frontend = f"{proto}://{host}"
+    except Exception:
+        pass
+
+if not default_frontend:
+    default_frontend = "http://localhost:8501"
+
 with st.sidebar:
     st.header("⚙️ Settings & Auth")
     BACKEND_URL = st.text_input("Backend API Base URL", value=DEFAULT_BACKEND).rstrip("/")
+    FRONTEND_URL = st.text_input("Frontend App URL", value=default_frontend, help="URL of this Streamlit app (e.g. https://your-app.streamlit.app)").rstrip("/")
     
+    if "localhost" in FRONTEND_URL and "onrender.com" in BACKEND_URL:
+        st.warning("⚠️ Change 'Frontend App URL' above to your public Streamlit URL (e.g. https://...streamlit.app)")
+
     # Handle OAuth Token in Query Parameters
     query_params = st.query_params
     if "token" in query_params:
@@ -49,7 +70,7 @@ with st.sidebar:
             st.rerun()
     else:
         st.info("Log in with Google to sync your calendar meetings.")
-        login_url = f"{BACKEND_URL}/auth/login"
+        login_url = f"{BACKEND_URL}/auth/login?redirect_url={urllib.parse.quote(FRONTEND_URL)}"
         st.link_button("📅 Connect Google Calendar", login_url, use_container_width=True)
 
 st.title("💼 Meeting Intelligence Agent")
