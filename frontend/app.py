@@ -20,7 +20,7 @@ import requests
 st.set_page_config(page_title="Meeting Intelligence Agent", page_icon="💼")
 st.title("💼 Meeting Intelligence Agent")
 
-BACKEND_URL = "http://127.0.0.1:8000"
+BACKEND_URL = "https://meeting-preparation-agent-3qui.onrender.com"
 
 try:
     response = requests.get(f"{BACKEND_URL}/meetings/sync", timeout=5)
