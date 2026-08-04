@@ -1,4 +1,6 @@
 import sys
+import os
+import json
 
 # Suppress harmless Windows asyncio Proactor socket connection reset logs (WinError 10054)
 if sys.platform == "win32":
@@ -17,13 +19,48 @@ if sys.platform == "win32":
 import streamlit as st
 import requests
 
-st.set_page_config(page_title="Meeting Intelligence Agent", page_icon="💼")
+st.set_page_config(page_title="Meeting Intelligence Agent", page_icon="💼", layout="wide")
+
+# Determine Backend URL (Production or Local Fallback)
+DEFAULT_BACKEND = os.getenv("BACKEND_URL", "https://meeting-preparation-agent-3qui.onrender.com")
+
+with st.sidebar:
+    st.header("⚙️ Settings & Auth")
+    BACKEND_URL = st.text_input("Backend API Base URL", value=DEFAULT_BACKEND).rstrip("/")
+    
+    # Handle OAuth Token in Query Parameters
+    query_params = st.query_params
+    if "token" in query_params:
+        st.session_state["google_token"] = query_params["token"]
+        st.query_params.clear()
+        st.success("Google Calendar connected successfully!")
+        st.rerun()
+
+    if "error" in query_params:
+        st.error(f"Authentication error: {query_params['error']}")
+
+    google_token = st.session_state.get("google_token")
+
+    st.subheader("🔑 Google Account Status")
+    if google_token:
+        st.success("✅ Google Calendar Connected")
+        if st.button("🚪 Disconnect Account"):
+            st.session_state.pop("google_token", None)
+            st.rerun()
+    else:
+        st.info("Log in with Google to sync your calendar meetings.")
+        login_url = f"{BACKEND_URL}/auth/login"
+        st.link_button("📅 Connect Google Calendar", login_url, use_container_width=True)
+
 st.title("💼 Meeting Intelligence Agent")
 
-BACKEND_URL = "https://meeting-preparation-agent-3qui.onrender.com"
+# Sync Meetings
+params = {}
+if google_token:
+    params["token"] = google_token
 
 try:
-    response = requests.get(f"{BACKEND_URL}/meetings/sync", timeout=5)
+    response = requests.get(f"{BACKEND_URL}/meetings/sync", params=params, timeout=10)
     if response.status_code == 200:
         meetings = response.json()
         if not meetings:
@@ -40,7 +77,7 @@ try:
                     st.write("👥 **Attendees:**", ", ".join(attendees) if attendees else "None")
                 
                 company = meeting.get("company")
-                if company:
+                if company and company != "Unknown":
                     if st.button(f"🔍 Generate Brief for {company}", key=f"btn_{idx}"):
                         with st.spinner(f"Gathering intelligence for {company}..."):
                             try:
@@ -49,7 +86,6 @@ try:
                                     st.success(f"Brief generated for {company}!")
                                     data = brief_res.json()
                                     brief_raw = data.get("brief", "")
-                                    import json
                                     try:
                                         clean_json = brief_raw.strip()
                                         if clean_json.startswith("```json"):
@@ -88,4 +124,4 @@ try:
     else:
         st.error(f"Backend error ({response.status_code}): {response.text}")
 except requests.exceptions.ConnectionError:
-        st.warning("⚠️ Cannot connect to backend server at http://127.0.0.1:8000. Make sure uvicorn backend is running: `python -m uvicorn app:app --reload --port 8000` inside `backend/` directory.")
+    st.warning(f"⚠️ Cannot connect to backend server at {BACKEND_URL}. Please ensure the backend is running.")

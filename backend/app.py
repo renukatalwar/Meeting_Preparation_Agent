@@ -15,16 +15,25 @@ if sys.platform == "win32":
         pass
 
 from fastapi import FastAPI
-from database import Base
-from database import engine
-from routers.meetings import router
+from fastapi.middleware.cors import CORSMiddleware
+from database import Base, engine
+from routers.meetings import router as meetings_router
+from routers.research import router as research_router
+from routers.auth import router as auth_router
 
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Meeting Intelligence Agent")
 
-app.include_router(router)
+# Allow CORS for web/Streamlit frontends
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-from routers.research import router as research_router
-
+app.include_router(auth_router)
+app.include_router(meetings_router)
 app.include_router(research_router)

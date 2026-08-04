@@ -1,4 +1,5 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Query, Header, HTTPException
+from typing import Optional
 
 from services.calendar_service import get_today_meetings
 from services.company_extractor import extract_company
@@ -10,30 +11,35 @@ router = APIRouter(
 
 
 @router.get("/sync")
-def sync_calendar():
+def sync_calendar(
+    token: Optional[str] = Query(None, description="JSON token string or encoded token from OAuth flow"),
+    authorization: Optional[str] = Header(None, description="Bearer token header fallback")
+):
+    """
+    Syncs today's calendar meetings for the authenticated user.
+    Accepts token via query param 'token' or Authorization header.
+    """
+    token_data = token
+    if not token_data and authorization:
+        if authorization.startswith("Bearer "):
+            token_data = authorization[7:]
+        else:
+            token_data = authorization
 
-    events = get_today_meetings()
+    events = get_today_meetings(token_data=token_data)
 
     meetings = []
-
     for event in events:
-
+        start_info = event.get("start", {})
         meetings.append({
-
-            "title": event.get("summary"),
-
+            "title": event.get("summary", "Untitled Meeting"),
             "company": extract_company(event),
-
-            "time": event["start"].get(
-                "dateTime",
-                event["start"].get("date")
-            ),
-
+            "time": start_info.get("dateTime", start_info.get("date", "N/A")),
             "attendees": [
                 a.get("email")
                 for a in event.get("attendees", [])
+                if a.get("email")
             ]
-
         })
 
     return meetings
