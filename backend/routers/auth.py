@@ -28,9 +28,9 @@ def resolve_redirect_uri(request: Request = None) -> str:
     2. Derived from the incoming HTTP request (supports local dev and reverse proxies like Render).
     3. Derived from RENDER_EXTERNAL_URL if running on Render.
     4. Fallback to local default.
-    Guarantees the path always ends in '/auth/callback'.
+    Guarantees the path always ends in '/auth/callback' without whitespace/newlines.
     """
-    uri = GOOGLE_REDIRECT_URI
+    uri = (GOOGLE_REDIRECT_URI or "").strip()
 
     if not uri:
         if request:
@@ -42,11 +42,12 @@ def resolve_redirect_uri(request: Request = None) -> str:
         else:
             uri = "http://localhost:8000"
 
-    uri = uri.rstrip("/")
+    uri = uri.strip().rstrip("/")
     if not uri.endswith("/auth/callback"):
         uri = f"{uri}/auth/callback"
 
     return uri
+
 
 
 
