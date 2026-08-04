@@ -1,0 +1,16 @@
+fastapi
+uvicorn
+python-dotenv
+streamlit
+sqlalchemy
+pydantic
+langchain
+langgraph
+langchain-openai
+google-api-python-client
+google-auth
+google-auth-oauthlib
+tavily-python
+firecrawl-py
+requests
+ddgs
