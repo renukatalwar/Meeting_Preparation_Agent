@@ -88,19 +88,16 @@ def get_oauth_flow():
 
 
 @router.get("/login")
-def login(redirect_url: str = None):
+def login():
     """
     Initiates Google OAuth Web Flow by redirecting user to Google's consent screen.
-    Passes target frontend URL in OAuth 'state' parameter if provided.
     """
     try:
         flow = get_oauth_flow()
-        state_param = redirect_url if redirect_url else FRONTEND_URL
         authorization_url, _ = flow.authorization_url(
             access_type="offline",
             include_granted_scopes="true",
-            prompt="consent",
-            state=state_param
+            prompt="consent"
         )
         return RedirectResponse(url=authorization_url)
     except Exception as err:
@@ -110,18 +107,16 @@ def login(redirect_url: str = None):
 
 
 @router.get("/url")
-def get_auth_url(redirect_url: str = None):
+def get_auth_url():
     """
     Returns the Google OAuth authorization URL for API clients / single-page apps.
     """
     try:
         flow = get_oauth_flow()
-        state_param = redirect_url if redirect_url else FRONTEND_URL
         authorization_url, _ = flow.authorization_url(
             access_type="offline",
             include_granted_scopes="true",
-            prompt="consent",
-            state=state_param
+            prompt="consent"
         )
         return {"auth_url": authorization_url}
     except Exception as err:
@@ -136,15 +131,11 @@ def auth_callback(code: str = None, state: str = None, error: str = None):
     Handles Google OAuth redirect callback, exchanges authorization code for tokens,
     and redirects user back to Streamlit UI with the token.
     """
-    target_frontend = FRONTEND_URL
-    if state and (state.startswith("http://") or state.startswith("https://")):
-        target_frontend = state.rstrip("/")
-
     if error:
-        return RedirectResponse(url=f"{target_frontend}/?error={urllib.parse.quote(error)}")
+        return RedirectResponse(url=f"{FRONTEND_URL}/?error={urllib.parse.quote(error)}")
 
     if not code:
-        return RedirectResponse(url=f"{target_frontend}/?error=missing_code")
+        return RedirectResponse(url=f"{FRONTEND_URL}/?error=missing_code")
 
     try:
         flow = get_oauth_flow()
@@ -154,7 +145,7 @@ def auth_callback(code: str = None, state: str = None, error: str = None):
         token_json = credentials.to_json()
         encoded_token = urllib.parse.quote(token_json)
 
-        return RedirectResponse(url=f"{target_frontend}/?token={encoded_token}")
+        return RedirectResponse(url=f"{FRONTEND_URL}/?token={encoded_token}")
     except Exception as err:
         print("[auth/callback] Error exchanging code for tokens:", err)
-        return RedirectResponse(url=f"{target_frontend}/?error={urllib.parse.quote(str(err))}")
+        return RedirectResponse(url=f"{FRONTEND_URL}/?error={urllib.parse.quote(str(err))}")
