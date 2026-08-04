@@ -216,3 +216,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Google OAuth Credentials & Secrets
+credentials.json
+token.json
+backend/credentials.json
+backend/token.json
+
+# SQLite databases
+*.db
+
