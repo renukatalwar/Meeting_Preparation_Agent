@@ -20,17 +20,45 @@ router = APIRouter(
 SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
 
 
+def find_credentials_file():
+    candidates = [
+        "credentials.json",
+        "backend/credentials.json",
+        os.path.join(os.path.dirname(__file__), "..", "credentials.json"),
+        os.path.join(os.path.dirname(__file__), "..", "..", "backend", "credentials.json"),
+    ]
+    for candidate in candidates:
+        if os.path.exists(candidate):
+            return os.path.abspath(candidate)
+    return None
+
+
 def get_oauth_flow():
     """
     Creates a Google OAuth 2.0 Web Application Flow instance.
     Uses environment variables GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET,
-    or falls back to credentials.json file if present.
+    or extracts client credentials from credentials.json file if present.
     """
-    if GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET:
+    client_id = GOOGLE_CLIENT_ID
+    client_secret = GOOGLE_CLIENT_SECRET
+
+    creds_file = find_credentials_file()
+
+    if not (client_id and client_secret) and creds_file:
+        try:
+            with open(creds_file, "r") as f:
+                data = json.load(f)
+                info = data.get("web") or data.get("installed") or {}
+                client_id = info.get("client_id")
+                client_secret = info.get("client_secret")
+        except Exception as e:
+            print("[auth] Error parsing credentials file:", e)
+
+    if client_id and client_secret and client_id != "YOUR_CLIENT_ID.apps.googleusercontent.com":
         client_config = {
             "web": {
-                "client_id": GOOGLE_CLIENT_ID,
-                "client_secret": GOOGLE_CLIENT_SECRET,
+                "client_id": client_id,
+                "client_secret": client_secret,
                 "auth_uri": "https://accounts.google.com/o/oauth2/auth",
                 "token_uri": "https://oauth2.googleapis.com/token",
                 "redirect_uris": [GOOGLE_REDIRECT_URI]
@@ -41,19 +69,22 @@ def get_oauth_flow():
             scopes=SCOPES,
             redirect_uri=GOOGLE_REDIRECT_URI
         )
-    elif os.path.exists("credentials.json"):
+    elif creds_file:
         flow = Flow.from_client_secrets_file(
-            "credentials.json",
+            creds_file,
             scopes=SCOPES,
             redirect_uri=GOOGLE_REDIRECT_URI
         )
     else:
         raise HTTPException(
             status_code=500,
-            detail="Google OAuth Client configuration missing. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables."
+            detail="Google OAuth Client configuration missing. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables (or place credentials.json in backend/)."
         )
 
+    # Disable PKCE code verifier requirement for stateless HTTP web requests across redirect cycles
+    flow.autogenerate_code_verifier = False
     return flow
+
 
 
 @router.get("/login")
@@ -70,6 +101,8 @@ def login():
         )
         return RedirectResponse(url=authorization_url)
     except Exception as err:
+        if isinstance(err, HTTPException):
+            raise err
         raise HTTPException(status_code=500, detail=str(err))
 
 
@@ -87,6 +120,8 @@ def get_auth_url():
         )
         return {"auth_url": authorization_url}
     except Exception as err:
+        if isinstance(err, HTTPException):
+            raise err
         raise HTTPException(status_code=500, detail=str(err))
 
 
@@ -104,7 +139,7 @@ def auth_callback(code: str = None, state: str = None, error: str = None):
 
     try:
         flow = get_oauth_flow()
-        # Fetch tokens using the code
+        # Fetch tokens using the authorization code
         flow.fetch_token(code=code)
         credentials = flow.credentials
         token_json = credentials.to_json()

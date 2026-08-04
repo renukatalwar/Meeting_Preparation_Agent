@@ -10,6 +10,19 @@ import os
 SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
 
 
+def find_file(filename):
+    candidates = [
+        filename,
+        os.path.join("backend", filename),
+        os.path.join(os.path.dirname(__file__), "..", filename),
+        os.path.join(os.path.dirname(__file__), "..", "..", "backend", filename),
+    ]
+    for candidate in candidates:
+        if os.path.exists(candidate):
+            return os.path.abspath(candidate)
+    return None
+
+
 def get_calendar_service(token_data=None):
     """
     Constructs Google Calendar API service using provided token data (dict/JSON str)
@@ -33,9 +46,10 @@ def get_calendar_service(token_data=None):
             creds = Credentials.from_authorized_user_info(token_info, SCOPES)
 
     # 2. Fallback for local desktop development using file token.json
-    if not creds and os.path.exists("token.json"):
+    token_file = find_file("token.json")
+    if not creds and token_file:
         try:
-            creds = Credentials.from_authorized_user_file("token.json", SCOPES)
+            creds = Credentials.from_authorized_user_file(token_file, SCOPES)
         except Exception as e:
             print("[calendar_service] Error loading token.json:", e)
             creds = None
@@ -49,12 +63,14 @@ def get_calendar_service(token_data=None):
             creds = None
 
     # 3. Fallback for local desktop dev with installed app flow if credentials.json exists locally
-    if not creds and os.path.exists("credentials.json"):
+    creds_file = find_file("credentials.json")
+    if not creds and creds_file:
         try:
-            flow = InstalledAppFlow.from_client_secrets_file("credentials.json", SCOPES)
+            flow = InstalledAppFlow.from_client_secrets_file(creds_file, SCOPES)
             creds = flow.run_local_server(port=0)
-            with open("token.json", "w") as token_file:
-                token_file.write(creds.to_json())
+            save_path = token_file or os.path.join(os.path.dirname(creds_file), "token.json")
+            with open(save_path, "w") as tf:
+                tf.write(creds.to_json())
         except Exception as e:
             print("[calendar_service] InstalledAppFlow failed:", e)
 
