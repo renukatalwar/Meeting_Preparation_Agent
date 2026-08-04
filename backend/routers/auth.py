@@ -25,9 +25,8 @@ def resolve_redirect_uri(request: Request = None) -> str:
     """
     Dynamically determines the OAuth redirect URI:
     1. GOOGLE_REDIRECT_URI environment variable if explicitly set.
-    2. Derived from the incoming HTTP request (supports local dev and reverse proxies like Render).
-    3. Derived from RENDER_EXTERNAL_URL if running on Render.
-    4. Fallback to local default.
+    2. Derived from the incoming HTTP request (supports local dev and reverse proxies).
+    3. Fallback to local default.
     """
     if GOOGLE_REDIRECT_URI:
         return GOOGLE_REDIRECT_URI
@@ -37,11 +36,8 @@ def resolve_redirect_uri(request: Request = None) -> str:
         host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
         return f"{proto}://{host}/auth/callback"
 
-    render_url = os.getenv("RENDER_EXTERNAL_URL")
-    if render_url:
-        return f"{render_url.rstrip('/')}/auth/callback"
-
     return "http://localhost:8000/auth/callback"
+
 
 
 def resolve_frontend_url(request: Request = None) -> str:
